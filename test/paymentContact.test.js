@@ -35,6 +35,25 @@ test('rejects invalid Indian contact numbers', async () => {
   }
 });
 
+test('validates and stores multiple frame lines on one payment', async () => {
+  const payment = new Payment({
+    ...paymentFields,
+    amount: 1000,
+    frames: [
+      { frameId: '64b000000000000000000001', frameSize: '6x4', frameAmount: 200, quantity: 2, subtotal: 400 },
+      { frameId: '64b000000000000000000002', frameSize: '8x6', frameAmount: 300, quantity: 3, subtotal: 900 },
+    ],
+    frameAmount: 1300,
+    amountReceived: 1000,
+    balanceAmount: 300,
+    paymentStatus: 'Pending',
+  });
+  await payment.validate();
+  assert.equal(payment.frames.length, 2);
+  assert.equal(payment.frames[1].quantity, 3);
+  assert.equal(payment.frames[1].subtotal, 900);
+});
+
 test('payment search matches customer, village, and contact number', () => {
   const filter = buildPaymentFilter({ customerName: 'Hari', search: '  kovil  ' });
   assert.equal(filter.customerName.source, '^Hari$');

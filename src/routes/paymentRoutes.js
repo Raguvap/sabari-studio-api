@@ -17,9 +17,19 @@ const paymentValidation = [
   body('contactNumber').optional({ values: 'falsy' }).isString().trim().matches(/^[6-9]\d{9}$/)
     .withMessage('Enter a valid 10-digit Indian mobile number.'),
   body('frameId').optional({ values: 'falsy' }).isMongoId().withMessage('Choose a valid frame size.'),
-  body('amount').if((value, { req }) => !req.body.frameId)
+  body('frames').optional().isArray({ min: 1 }).withMessage('Select at least one frame size.').bail()
+    .custom((frames, { req }) => {
+      if (req.body.frameId) return false;
+      const frameIds = frames.map((frame) => frame?.frameId?.toString().toLowerCase());
+      return frameIds.every(Boolean) && new Set(frameIds).size === frameIds.length;
+    }).withMessage('Choose each frame size only once.'),
+  body('frames.*.frameId').if((value, { req }) => Array.isArray(req.body.frames))
+    .isMongoId().withMessage('Choose a valid frame size.'),
+  body('frames.*.quantity').if((value, { req }) => Array.isArray(req.body.frames))
+    .isInt({ min: 1 }).withMessage('Frame count must be a positive whole number.').toInt(),
+  body('amount').if((value, { req }) => !req.body.frameId && !Array.isArray(req.body.frames))
     .isFloat({ gt: 0, max: 999999999, decimal_digits: '0,2' }).withMessage('Amount must be greater than zero and have at most two decimal places.').toFloat(),
-  body('amountReceived').if((value, { req }) => Boolean(req.body.frameId))
+  body('amountReceived').if((value, { req }) => Boolean(req.body.frameId) || Array.isArray(req.body.frames))
     .isFloat({ min: 0, max: 999999999, decimal_digits: '0,2' }).withMessage('Amount received must be zero or more and have at most two decimal places.').toFloat(),
   body('paymentMode').isIn(PAYMENT_MODES).withMessage('Choose a valid payment mode.'),
   body('paymentDate').isString().custom((value) => { istDateStart(value); return true; }),

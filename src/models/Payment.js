@@ -2,11 +2,25 @@ import mongoose from 'mongoose';
 
 export const PAYMENT_MODES = ['Cash', 'GPay', 'PhonePe', 'Paytm', 'Bank Transfer', 'Card', 'Other'];
 
+const paymentFrameSchema = new mongoose.Schema({
+  frameId: { type: mongoose.Schema.Types.ObjectId, ref: 'Frame', required: true },
+  frameSize: { type: String, required: true, trim: true, maxlength: 60 },
+  frameAmount: { type: Number, required: true, min: 0.01, max: 999999999 },
+  quantity: {
+    type: Number,
+    required: true,
+    min: 1,
+    validate: { validator: Number.isSafeInteger, message: 'Frame count must be a positive whole number.' },
+  },
+  subtotal: { type: Number, required: true, min: 0.01, max: 999999999 },
+}, { _id: false });
+
 const paymentSchema = new mongoose.Schema({
   customerName: { type: String, required: true, trim: true, minlength: 2, maxlength: 120, index: true },
   villageName: { type: String, trim: true, maxlength: 120, default: '' },
   contactNumber: { type: String, trim: true, match: /^[6-9]\d{9}$/ },
   amount: { type: Number, required: true, min: 0, max: 999999999 },
+  frames: { type: [paymentFrameSchema], default: undefined },
   frameId: { type: mongoose.Schema.Types.ObjectId, ref: 'Frame', index: true },
   frameSize: { type: String, trim: true, maxlength: 60 },
   frameAmount: { type: Number, min: 0.01, max: 999999999 },

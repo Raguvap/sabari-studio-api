@@ -2,7 +2,7 @@ import Payment from '../models/Payment.js';
 import Frame from '../models/Frame.js';
 import HttpError from '../utils/HttpError.js';
 import { istDateStart } from '../utils/istDates.js';
-import { calculateBalanceCollection, calculateFramePayment } from '../utils/framePayment.js';
+import { calculateBalanceCollection, calculateFrameOrder, calculateFramePayment } from '../utils/framePayment.js';
 import { buildPaymentFilter, getSort } from '../utils/paymentFilters.js';
 
 async function framePaymentFields(frameId, amountReceived, currentPayment = null) {
@@ -24,6 +24,50 @@ async function framePaymentFields(frameId, amountReceived, currentPayment = null
   };
 }
 
+async function frameOrderPaymentFields(selections, amountReceived, currentPayment = null) {
+  if (!Array.isArray(selections) || selections.length === 0) {
+    throw new HttpError(400, 'Select at least one frame size.');
+  }
+  const frameIds = selections.map((selection) => selection.frameId?.toString());
+  if (frameIds.some((frameId) => !frameId) || new Set(frameIds.map((id) => id.toLowerCase())).size !== frameIds.length) {
+    throw new HttpError(400, 'Choose each frame size only once.');
+  }
+  const frameDocuments = await Frame.find({ _id: { $in: frameIds } });
+  if (frameDocuments.length !== frameIds.length) {
+    throw new HttpError(404, 'One or more selected frame sizes no longer exist.');
+  }
+  const framesById = new Map(frameDocuments.map((frame) => [frame._id.toString(), frame]));
+  const currentFrameIds = new Set([
+    ...(currentPayment?.frames || []).map((frame) => frame.frameId?.toString()),
+    currentPayment?.frameId?.toString(),
+  ].filter(Boolean));
+  const resolvedSelections = selections.map((selection) => {
+    const frame = framesById.get(selection.frameId.toString());
+    if (frame.status !== 'Active' && !currentFrameIds.has(frame._id.toString())) {
+      throw new HttpError(400, 'Only active frame sizes can be selected for a payment.');
+    }
+    return {
+      frameId: frame._id,
+      frameSize: frame.frameSize,
+      frameAmount: frame.frameAmount,
+      quantity: selection.quantity,
+    };
+  });
+  const order = calculateFrameOrder(resolvedSelections);
+  const calculation = calculateFramePayment(order.frameAmount, amountReceived);
+  const singleFrame = order.frames.length === 1 ? order.frames[0] : null;
+  return {
+    frames: order.frames,
+    frameId: singleFrame?.frameId,
+    frameSize: singleFrame?.frameSize,
+    frameAmount: order.frameAmount,
+    amount: calculation.amountReceived,
+    amountReceived: calculation.amountReceived,
+    balanceAmount: calculation.balanceAmount,
+    paymentStatus: calculation.paymentStatus,
+  };
+}
+
 export async function createPayment(req, res) {
   const idempotencyKey = req.get('Idempotency-Key');
   if (idempotencyKey) {
@@ -31,9 +75,11 @@ export async function createPayment(req, res) {
     if (existing) return res.json({ payment: existing });
   }
   try {
-    const frameFields = req.body.frameId
-      ? await framePaymentFields(req.body.frameId, req.body.amountReceived)
-      : { amount: req.body.amount };
+    const frameFields = Array.isArray(req.body.frames)
+      ? await frameOrderPaymentFields(req.body.frames, req.body.amountReceived)
+      : req.body.frameId
+        ? await framePaymentFields(req.body.frameId, req.body.amountReceived)
+        : { amount: req.body.amount };
     const payment = await Payment.create({
       customerName: req.body.customerName.trim(),
       villageName: req.body.villageName?.trim() || '',
@@ -75,9 +121,18 @@ export async function updatePayment(req, res) {
   const payment = await Payment.findById(req.params.id);
   if (!payment) throw new HttpError(404, 'Payment record not found.');
   const frameId = req.body.frameId || payment.frameId?.toString();
-  const frameFields = frameId
-    ? await framePaymentFields(frameId, req.body.frameId ? req.body.amountReceived : req.body.amount, payment)
-    : { amount: req.body.amount };
+  const hasFrameOrder = Array.isArray(req.body.frames) || Boolean(payment.frames?.length);
+  const frameFields = Array.isArray(req.body.frames)
+    ? await frameOrderPaymentFields(req.body.frames, req.body.amountReceived, payment)
+    : payment.frames?.length
+      ? await frameOrderPaymentFields(
+        payment.frames.map((frame) => ({ frameId: frame.frameId, quantity: frame.quantity })),
+        req.body.amountReceived ?? req.body.amount ?? payment.amountReceived,
+        payment,
+      )
+      : frameId
+        ? await framePaymentFields(frameId, req.body.frameId ? req.body.amountReceived : req.body.amount, payment)
+        : { amount: req.body.amount };
   Object.assign(payment, {
     customerName: req.body.customerName.trim(),
     villageName: req.body.villageName === undefined
@@ -91,7 +146,8 @@ export async function updatePayment(req, res) {
     paymentDate: istDateStart(req.body.paymentDate),
     notes: req.body.notes?.trim() || '',
   });
-  if (!frameId) {
+  if (!frameId && !hasFrameOrder) {
+    payment.frames = undefined;
     payment.frameId = undefined;
     payment.frameSize = undefined;
     payment.frameAmount = undefined;

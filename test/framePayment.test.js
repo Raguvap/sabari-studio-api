@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDashboardSummaryPipeline, summaryFrom } from '../src/controllers/paymentController.js';
 import Frame from '../src/models/Frame.js';
-import { calculateBalanceCollection, calculateFramePayment } from '../src/utils/framePayment.js';
+import { calculateBalanceCollection, calculateFrameOrder, calculateFramePayment } from '../src/utils/framePayment.js';
 import { normalizeFrameSize } from '../src/utils/frameSize.js';
 
 test('calculates exact and partial frame payments in paise', () => {
@@ -32,6 +32,41 @@ test('allows zero received and rejects invalid or excessive amounts', () => {
   assert.throws(() => calculateFramePayment(100, -1), /Amount received must be a valid non-negative amount/);
   assert.throws(() => calculateFramePayment(100, 100.01), /cannot exceed the frame amount/);
   assert.throws(() => calculateFramePayment(100, 0.001), /at most two decimal places/);
+});
+
+test('calculates independent frame subtotals and the order total', () => {
+  const order = calculateFrameOrder([
+    { frameId: 'frame-a', frameSize: '6x4', frameAmount: 200, quantity: 2 },
+    { frameId: 'frame-b', frameSize: '8x6', frameAmount: 300, quantity: 3 },
+    { frameId: 'frame-c', frameSize: '10x8', frameAmount: 400, quantity: 1 },
+  ]);
+  assert.deepEqual(order.frames.map(({ frameSize, frameAmount, quantity, subtotal }) => ({
+    frameSize, frameAmount, quantity, subtotal,
+  })), [
+    { frameSize: '6x4', frameAmount: 200, quantity: 2, subtotal: 400 },
+    { frameSize: '8x6', frameAmount: 300, quantity: 3, subtotal: 900 },
+    { frameSize: '10x8', frameAmount: 400, quantity: 1, subtotal: 400 },
+  ]);
+  assert.equal(order.frameAmount, 1700);
+  assert.deepEqual(calculateFramePayment(order.frameAmount, 1000), {
+    amountReceived: 1000,
+    balanceAmount: 700,
+    paymentStatus: 'Pending',
+  });
+  assert.deepEqual(calculateFramePayment(order.frameAmount, 1700), {
+    amountReceived: 1700,
+    balanceAmount: 0,
+    paymentStatus: 'Paid',
+  });
+});
+
+test('rejects empty frame orders, duplicate frames, and invalid quantities', () => {
+  assert.throws(() => calculateFrameOrder([]), /Select at least one frame size/);
+  const frame = { frameId: 'frame-a', frameSize: '6x4', frameAmount: 200, quantity: 1 };
+  assert.throws(() => calculateFrameOrder([frame, frame]), /only be selected once/);
+  assert.throws(() => calculateFrameOrder([{ ...frame, quantity: 0 }]), /positive whole number/);
+  assert.throws(() => calculateFrameOrder([{ ...frame, quantity: 1.5 }]), /positive whole number/);
+  assert.throws(() => calculateFrameOrder([{ ...frame, quantity: -1 }]), /positive whole number/);
 });
 
 test('calculates partial and full balance collections cumulatively', () => {

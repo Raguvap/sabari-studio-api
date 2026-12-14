@@ -1,5 +1,7 @@
 import HttpError from './HttpError.js';
 
+const MAX_PAYMENT_MINOR_UNITS = 99999999900;
+
 function toMinorUnits(value, label) {
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount < 0 || !Number.isSafeInteger(Math.round(amount * 100))) {
@@ -10,6 +12,46 @@ function toMinorUnits(value, label) {
     throw new HttpError(400, `${label} can have at most two decimal places.`);
   }
   return minorUnits;
+}
+
+export function calculateFrameOrder(selectedFrames) {
+  if (!Array.isArray(selectedFrames) || selectedFrames.length === 0) {
+    throw new HttpError(400, 'Select at least one frame size.');
+  }
+  const seenFrameIds = new Set();
+  let totalMinorUnits = 0;
+  const frames = selectedFrames.map((selection) => {
+    const frameId = selection?.frameId?.toString();
+    if (!frameId) throw new HttpError(400, 'Choose a valid frame size.');
+    const normalizedFrameId = frameId.toLowerCase();
+    if (seenFrameIds.has(normalizedFrameId)) {
+      throw new HttpError(400, 'A frame size can only be selected once.');
+    }
+    seenFrameIds.add(normalizedFrameId);
+
+    const quantity = Number(selection.quantity);
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+      throw new HttpError(400, 'Frame count must be a positive whole number.');
+    }
+    const frameAmountMinorUnits = toMinorUnits(selection.frameAmount, 'Frame amount');
+    if (frameAmountMinorUnits <= 0) throw new HttpError(400, 'Frame amount must be greater than zero.');
+    const subtotalMinorUnits = frameAmountMinorUnits * quantity;
+    if (!Number.isSafeInteger(subtotalMinorUnits)) {
+      throw new HttpError(400, 'Frame subtotal is too large.');
+    }
+    totalMinorUnits += subtotalMinorUnits;
+    if (!Number.isSafeInteger(totalMinorUnits) || totalMinorUnits > MAX_PAYMENT_MINOR_UNITS) {
+      throw new HttpError(400, 'Total frame amount exceeds the supported maximum.');
+    }
+    return {
+      frameId: selection.frameId,
+      frameSize: selection.frameSize,
+      frameAmount: frameAmountMinorUnits / 100,
+      quantity,
+      subtotal: subtotalMinorUnits / 100,
+    };
+  });
+  return { frames, frameAmount: totalMinorUnits / 100 };
 }
 
 export function calculateFramePayment(frameAmount, amountReceived) {
