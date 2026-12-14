@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { body, header, param, query } from 'express-validator';
-import { createPayment, deletePayment, getPayment, listPayments, updatePayment } from '../controllers/paymentController.js';
+import { collectPayment, createPayment, deletePayment, getPayment, listPayments, updatePayment } from '../controllers/paymentController.js';
 import { PAYMENT_MODES } from '../models/Payment.js';
 import { protectAdmin } from '../middleware/auth.js';
 import validate from '../middleware/validate.js';
@@ -35,6 +35,11 @@ router.get('/',
   query('search').optional().isString().trim().isLength({ max: 120 }),
   validate, asyncHandler(listPayments));
 router.post('/', header('Idempotency-Key').matches(/^[A-Za-z0-9._:-]{8,128}$/), paymentValidation, validate, asyncHandler(createPayment));
+router.patch('/:id/collect',
+  param('id').isMongoId(),
+  body('balanceAmountReceived').isFloat({ gt: 0, max: 999999999, decimal_digits: '0,2' })
+    .withMessage('Balance amount received must be greater than zero and have at most two decimal places.').toFloat(),
+  validate, asyncHandler(collectPayment));
 router.get('/:id', param('id').isMongoId(), validate, asyncHandler(getPayment));
 router.put('/:id', param('id').isMongoId(), paymentValidation, validate, asyncHandler(updatePayment));
 router.delete('/:id', param('id').isMongoId(), validate, asyncHandler(deletePayment));

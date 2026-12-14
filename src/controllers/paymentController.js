@@ -2,7 +2,7 @@ import Payment from '../models/Payment.js';
 import Frame from '../models/Frame.js';
 import HttpError from '../utils/HttpError.js';
 import { istDateStart } from '../utils/istDates.js';
-import { calculateFramePayment } from '../utils/framePayment.js';
+import { calculateBalanceCollection, calculateFramePayment } from '../utils/framePayment.js';
 import { buildPaymentFilter, getSort } from '../utils/paymentFilters.js';
 
 async function framePaymentFields(frameId, amountReceived, currentPayment = null) {
@@ -93,6 +93,45 @@ export async function updatePayment(req, res) {
   }
   await payment.save();
   res.json({ payment });
+}
+
+export async function collectPayment(req, res) {
+  const payment = await Payment.findById(req.params.id);
+  if (!payment) throw new HttpError(404, 'Payment record not found.');
+  if (payment.paymentStatus !== 'Pending') {
+    throw new HttpError(409, 'Only pending payments can receive another balance collection.');
+  }
+  if (payment.frameAmount == null || payment.balanceAmount == null) {
+    throw new HttpError(400, 'This payment does not have a frame balance to collect.');
+  }
+  const currentAmountReceived = payment.amountReceived
+    ?? (Number(payment.frameAmount) - Number(payment.balanceAmount));
+  const currentCalculation = calculateFramePayment(payment.frameAmount, currentAmountReceived);
+  if (Math.round(Number(payment.balanceAmount) * 100) !== Math.round(currentCalculation.balanceAmount * 100)) {
+    throw new HttpError(409, 'The saved payment balance is inconsistent. Refresh the payment and try again.');
+  }
+  const calculation = calculateBalanceCollection(
+    payment.frameAmount,
+    currentAmountReceived,
+    req.body.balanceAmountReceived,
+  );
+  const updatedPayment = await Payment.findOneAndUpdate({
+    _id: payment._id,
+    paymentStatus: 'Pending',
+    frameAmount: payment.frameAmount,
+    balanceAmount: payment.balanceAmount,
+    amountReceived: payment.amountReceived ?? null,
+  }, {
+    $set: {
+      amountReceived: calculation.amountReceived,
+      balanceAmount: calculation.balanceAmount,
+      paymentStatus: calculation.paymentStatus,
+    },
+  }, { new: true, runValidators: true });
+  if (!updatedPayment) {
+    throw new HttpError(409, 'This payment changed while you were collecting its balance. Refresh and try again.');
+  }
+  res.json({ payment: updatedPayment });
 }
 
 export async function deletePayment(req, res) {

@@ -26,3 +26,15 @@ export function calculateFramePayment(frameAmount, amountReceived) {
     paymentStatus: balanceMinorUnits === 0 ? 'Paid' : 'Pending',
   };
 }
+
+export function calculateBalanceCollection(frameAmount, currentAmountReceived, balanceAmountReceived) {
+  const current = calculateFramePayment(frameAmount, currentAmountReceived);
+  const collectionMinorUnits = toMinorUnits(balanceAmountReceived, 'Balance amount received');
+  if (collectionMinorUnits <= 0) {
+    throw new HttpError(400, 'Balance amount received must be greater than zero.');
+  }
+  if (collectionMinorUnits > Math.round(current.balanceAmount * 100)) {
+    throw new HttpError(400, 'Balance amount received cannot exceed the current balance.');
+  }
+  return calculateFramePayment(frameAmount, current.amountReceived + collectionMinorUnits / 100);
+}

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDashboardSummaryPipeline, summaryFrom } from '../src/controllers/paymentController.js';
 import Frame from '../src/models/Frame.js';
-import { calculateFramePayment } from '../src/utils/framePayment.js';
+import { calculateBalanceCollection, calculateFramePayment } from '../src/utils/framePayment.js';
 import { normalizeFrameSize } from '../src/utils/frameSize.js';
 
 test('calculates exact and partial frame payments in paise', () => {
@@ -32,6 +32,33 @@ test('allows zero received and rejects invalid or excessive amounts', () => {
   assert.throws(() => calculateFramePayment(100, -1), /Amount received must be a valid non-negative amount/);
   assert.throws(() => calculateFramePayment(100, 100.01), /cannot exceed the frame amount/);
   assert.throws(() => calculateFramePayment(100, 0.001), /at most two decimal places/);
+});
+
+test('calculates partial and full balance collections cumulatively', () => {
+  const firstCollection = calculateBalanceCollection(1000, 600, 200);
+  assert.deepEqual(firstCollection, {
+    amountReceived: 800,
+    balanceAmount: 200,
+    paymentStatus: 'Pending',
+  });
+  const secondCollection = calculateBalanceCollection(1000, firstCollection.amountReceived, 100);
+  assert.deepEqual(secondCollection, {
+    amountReceived: 900,
+    balanceAmount: 100,
+    paymentStatus: 'Pending',
+  });
+  assert.deepEqual(calculateBalanceCollection(1000, secondCollection.amountReceived, 100), {
+    amountReceived: 1000,
+    balanceAmount: 0,
+    paymentStatus: 'Paid',
+  });
+});
+
+test('rejects zero, negative, over-balance, and fractional-cent collections', () => {
+  assert.throws(() => calculateBalanceCollection(100, 50, 0), /must be greater than zero/);
+  assert.throws(() => calculateBalanceCollection(100, 50, -1), /valid non-negative amount/);
+  assert.throws(() => calculateBalanceCollection(100, 50, 50.01), /cannot exceed the current balance/);
+  assert.throws(() => calculateBalanceCollection(100, 50, 10.001), /at most two decimal places/);
 });
 
 test('normalizes duplicate frame-size spellings', () => {
