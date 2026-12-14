@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { body, header, param, query } from 'express-validator';
-import { collectPayment, createPayment, deletePayment, getPayment, listPayments, updatePayment } from '../controllers/paymentController.js';
+import { collectPayment, confirmDelivery, createPayment, deletePayment, getPayment, listPayments, updatePayment } from '../controllers/paymentController.js';
 import { PAYMENT_MODES } from '../models/Payment.js';
 import { protectAdmin } from '../middleware/auth.js';
 import validate from '../middleware/validate.js';
@@ -55,6 +55,11 @@ router.patch('/:id/collect',
   body('balanceAmountReceived').isFloat({ gt: 0, max: 999999999, decimal_digits: '0,2' })
     .withMessage('Balance amount received must be greater than zero and have at most two decimal places.').toFloat(),
   validate, asyncHandler(collectPayment));
+router.patch('/:id/deliver',
+  param('id').isMongoId(),
+  body('deliveryDate').isString().custom((value) => { istDateStart(value); return true; })
+    .withMessage('Enter a valid delivery date.'),
+  validate, asyncHandler(confirmDelivery));
 router.get('/:id', param('id').isMongoId(), validate, asyncHandler(getPayment));
 router.put('/:id', param('id').isMongoId(), paymentValidation, validate, asyncHandler(updatePayment));
 router.delete('/:id', param('id').isMongoId(), validate, asyncHandler(deletePayment));

@@ -27,6 +27,13 @@ const paymentSchema = new mongoose.Schema({
   amountReceived: { type: Number, min: 0, max: 999999999 },
   balanceAmount: { type: Number, min: 0, max: 999999999 },
   paymentStatus: { type: String, enum: ['Paid', 'Pending'] },
+  deliveryStatus: { type: String, enum: ['On Progress', 'Delivered'], default: 'On Progress' },
+  deliveryDate: { type: Date },
+  deliveredCount: {
+    type: Number,
+    min: 0,
+    validate: { validator: Number.isSafeInteger, message: 'Delivered count must be a non-negative whole number.' },
+  },
   paymentMode: { type: String, required: true, enum: PAYMENT_MODES, index: true },
   paymentDate: { type: Date, required: true, index: true },
   notes: { type: String, trim: true, maxlength: 1000, default: '' },

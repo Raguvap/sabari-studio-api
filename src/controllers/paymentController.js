@@ -198,6 +198,42 @@ export async function collectPayment(req, res) {
   res.json({ payment: updatedPayment });
 }
 
+export function getDeliveredFrameCount(payment) {
+  if (payment.frames?.length) {
+    return payment.frames.reduce((count, frame) => {
+      if (!Number.isSafeInteger(frame.quantity) || frame.quantity < 1) {
+        throw new HttpError(409, 'The saved frame quantities are invalid. Review this payment before confirming delivery.');
+      }
+      const nextCount = count + frame.quantity;
+      if (!Number.isSafeInteger(nextCount)) {
+        throw new HttpError(409, 'The saved frame count is too large to confirm delivery.');
+      }
+      return nextCount;
+    }, 0);
+  }
+  return payment.frameId || payment.frameSize ? 1 : 0;
+}
+
+export async function confirmDelivery(req, res) {
+  const payment = await Payment.findById(req.params.id);
+  if (!payment) throw new HttpError(404, 'Payment record not found.');
+  if (payment.deliveryStatus === 'Delivered') {
+    throw new HttpError(409, 'Delivery has already been confirmed for this payment.');
+  }
+  const deliveryDate = istDateStart(req.body.deliveryDate);
+  const deliveredCount = getDeliveredFrameCount(payment);
+  const updatedPayment = await Payment.findOneAndUpdate({
+    _id: payment._id,
+    deliveryStatus: { $ne: 'Delivered' },
+  }, {
+    $set: { deliveryStatus: 'Delivered', deliveryDate, deliveredCount },
+  }, { new: true, runValidators: true });
+  if (!updatedPayment) {
+    throw new HttpError(409, 'Delivery was confirmed by another request. Refresh the payment and try again.');
+  }
+  res.json({ payment: updatedPayment });
+}
+
 export async function deletePayment(req, res) {
   const payment = await Payment.findByIdAndDelete(req.params.id);
   if (!payment) throw new HttpError(404, 'Payment record not found.');
@@ -214,6 +250,8 @@ export function summaryFrom(rows) {
     transactionCount: row.transactionCount || 0,
     paidTransactionCount: row.paidTransactionCount || 0,
     pendingTransactionCount: row.pendingTransactionCount || 0,
+    deliveredTransactionCount: row.deliveredTransactionCount || 0,
+    onProgressTransactionCount: row.onProgressTransactionCount || 0,
     customerCount: row.customers?.length || 0,
   };
 }
@@ -235,6 +273,8 @@ export function buildDashboardSummaryPipeline(filter) {
       transactionCount: { $sum: 1 },
       paidTransactionCount: { $sum: { $cond: [{ $eq: [{ $ifNull: ['$paymentStatus', ''] }, 'Paid'] }, 1, 0] } },
       pendingTransactionCount: { $sum: { $cond: [{ $eq: [{ $ifNull: ['$paymentStatus', ''] }, 'Pending'] }, 1, 0] } },
+      deliveredTransactionCount: { $sum: { $cond: [{ $eq: ['$deliveryStatus', 'Delivered'] }, 1, 0] } },
+      onProgressTransactionCount: { $sum: { $cond: [{ $eq: [{ $ifNull: ['$deliveryStatus', 'On Progress'] }, 'On Progress'] }, 1, 0] } },
       customers: { $addToSet: { $toLower: { $trim: { input: '$customerName' } } } },
     } },
   ];
@@ -262,6 +302,8 @@ export async function getDashboardSummary(req, res) {
       transactionCount: filteredSummary.transactionCount,
       paidTransactionCount: filteredSummary.paidTransactionCount,
       pendingTransactionCount: filteredSummary.pendingTransactionCount,
+      deliveredTransactionCount: filteredSummary.deliveredTransactionCount,
+      onProgressTransactionCount: filteredSummary.onProgressTransactionCount,
       customerCount: filteredSummary.customerCount,
     },
   });
