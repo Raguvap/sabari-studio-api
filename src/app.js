@@ -8,6 +8,7 @@ import connectDB from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
 import customerRoutes from './routes/customerRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
+import frameRoutes from './routes/frameRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import errorHandler from './middleware/errorHandler.js';
 import asyncHandler from './utils/asyncHandler.js';
@@ -58,6 +59,7 @@ app.get('/api/health/db', asyncHandler(async (req, res) => {
 app.use('/api/auth/login', loginLimiter);
 app.use('/api/auth', requireDatabase, authRoutes);
 app.use('/api/payments', requireDatabase, paymentRoutes);
+app.use('/api/frames', requireDatabase, frameRoutes);
 app.use('/api/dashboard', requireDatabase, dashboardRoutes);
 app.use('/api/customers', requireDatabase, customerRoutes);
 app.use('/api', (req, res, next) => next(new HttpError(404, 'API endpoint not found.')));

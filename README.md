@@ -17,10 +17,11 @@ Never commit `.env`. Public administrator registration is intentionally not prov
 - `GET /`, `GET /api/health`, `GET /api/health/db`
 - `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
 - `POST /api/payments`, `GET /api/payments`, `GET /api/payments/:id`, `PUT /api/payments/:id`, `DELETE /api/payments/:id`
+- `GET /api/frames`, `GET /api/frames/active`, `POST /api/frames`, `PUT /api/frames/:id`, `DELETE /api/frames/:id`
 - `GET /api/dashboard/summary`, `GET /api/dashboard/payment-modes`, `GET /api/dashboard/monthly-revenue?year=2026`
 - `GET /api/customers`
 
-Payment create requests require an `Idempotency-Key` header. The API stores payment amounts as numbers, validates all input, enforces payment modes, and calculates date ranges using `Asia/Kolkata`. `from` and `to` use inclusive `YYYY-MM-DD` dates. Payment month/year analytics use `paymentDate`, not the database record's creation time. Listing filters (`month`, `year`, `from`, `to`, `customerName`, `paymentMode`, `search`, `sort`, `page`, `limit`) can be combined.
+Payment create requests require an `Idempotency-Key` header. Frame sizes have unique normalized names, configured prices, and Active/Inactive status. Frame-based payment requests submit a `frameId` and `amountReceived`; the API loads the current frame price and calculates the saved balance and Paid/Pending status. Legacy payment requests without a frame remain supported. Dashboard summary received, balance, frame, and Paid/Pending transaction totals respect active payment filters and fall back safely for older records. The API stores payment amounts as numbers, validates all input, enforces payment modes, and calculates date ranges using `Asia/Kolkata`. `from` and `to` use inclusive `YYYY-MM-DD` dates. Payment month/year analytics use `paymentDate`, not the database record's creation time. Listing filters (`month`, `year`, `from`, `to`, `customerName`, `paymentMode`, `search`, `sort`, `page`, `limit`) can be combined.
 
 ## Vercel deployment
 

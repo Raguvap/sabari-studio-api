@@ -12,7 +12,11 @@ router.use(protectAdmin);
 
 const paymentValidation = [
   body('customerName').isString().trim().isLength({ min: 2, max: 120 }).withMessage('Customer name must be between 2 and 120 characters.'),
-  body('amount').isFloat({ gt: 0, max: 999999999 }).toFloat().withMessage('Amount must be greater than zero.'),
+  body('frameId').optional({ values: 'falsy' }).isMongoId().withMessage('Choose a valid frame size.'),
+  body('amount').if((value, { req }) => !req.body.frameId)
+    .isFloat({ gt: 0, max: 999999999, decimal_digits: '0,2' }).withMessage('Amount must be greater than zero and have at most two decimal places.').toFloat(),
+  body('amountReceived').if((value, { req }) => Boolean(req.body.frameId))
+    .isFloat({ min: 0, max: 999999999, decimal_digits: '0,2' }).withMessage('Amount received must be zero or more and have at most two decimal places.').toFloat(),
   body('paymentMode').isIn(PAYMENT_MODES).withMessage('Choose a valid payment mode.'),
   body('paymentDate').isString().custom((value) => { istDateStart(value); return true; }),
   body('notes').optional({ values: 'falsy' }).isString().trim().isLength({ max: 1000 }),

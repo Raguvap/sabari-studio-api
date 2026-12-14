@@ -1,7 +1,28 @@
 import Payment from '../models/Payment.js';
+import Frame from '../models/Frame.js';
 import HttpError from '../utils/HttpError.js';
 import { istDateStart } from '../utils/istDates.js';
+import { calculateFramePayment } from '../utils/framePayment.js';
 import { buildPaymentFilter, getSort } from '../utils/paymentFilters.js';
+
+async function framePaymentFields(frameId, amountReceived, currentPayment = null) {
+  const frame = await Frame.findById(frameId);
+  if (!frame) throw new HttpError(404, 'The selected frame size no longer exists.');
+  const isCurrentFrame = currentPayment?.frameId?.toString() === frame._id.toString();
+  if (frame.status !== 'Active' && !isCurrentFrame) {
+    throw new HttpError(400, 'Only active frame sizes can be selected for a payment.');
+  }
+  const calculation = calculateFramePayment(frame.frameAmount, amountReceived);
+  return {
+    frameId: frame._id,
+    frameSize: frame.frameSize,
+    frameAmount: frame.frameAmount,
+    amount: calculation.amountReceived,
+    amountReceived: calculation.amountReceived,
+    balanceAmount: calculation.balanceAmount,
+    paymentStatus: calculation.paymentStatus,
+  };
+}
 
 export async function createPayment(req, res) {
   const idempotencyKey = req.get('Idempotency-Key');
@@ -10,9 +31,12 @@ export async function createPayment(req, res) {
     if (existing) return res.json({ payment: existing });
   }
   try {
+    const frameFields = req.body.frameId
+      ? await framePaymentFields(req.body.frameId, req.body.amountReceived)
+      : { amount: req.body.amount };
     const payment = await Payment.create({
       customerName: req.body.customerName.trim(),
-      amount: req.body.amount,
+      ...frameFields,
       paymentMode: req.body.paymentMode,
       paymentDate: istDateStart(req.body.paymentDate),
       notes: req.body.notes?.trim() || '',
@@ -46,16 +70,28 @@ export async function getPayment(req, res) {
 }
 
 export async function updatePayment(req, res) {
-  const payment = await Payment.findByIdAndUpdate(req.params.id, {
-    $set: {
-      customerName: req.body.customerName.trim(),
-      amount: req.body.amount,
-      paymentMode: req.body.paymentMode,
-      paymentDate: istDateStart(req.body.paymentDate),
-      notes: req.body.notes?.trim() || '',
-    },
-  }, { new: true, runValidators: true });
+  const payment = await Payment.findById(req.params.id);
   if (!payment) throw new HttpError(404, 'Payment record not found.');
+  const frameId = req.body.frameId || payment.frameId?.toString();
+  const frameFields = frameId
+    ? await framePaymentFields(frameId, req.body.frameId ? req.body.amountReceived : req.body.amount, payment)
+    : { amount: req.body.amount };
+  Object.assign(payment, {
+    customerName: req.body.customerName.trim(),
+    ...frameFields,
+    paymentMode: req.body.paymentMode,
+    paymentDate: istDateStart(req.body.paymentDate),
+    notes: req.body.notes?.trim() || '',
+  });
+  if (!frameId) {
+    payment.frameId = undefined;
+    payment.frameSize = undefined;
+    payment.frameAmount = undefined;
+    payment.amountReceived = undefined;
+    payment.balanceAmount = undefined;
+    payment.paymentStatus = undefined;
+  }
+  await payment.save();
   res.json({ payment });
 }
 
@@ -65,22 +101,37 @@ export async function deletePayment(req, res) {
   res.json({ message: 'Payment record deleted.' });
 }
 
-function summaryFrom(rows) {
+export function summaryFrom(rows) {
   const row = rows[0] || {};
   return {
     revenue: row.revenue || 0,
+    frameAmount: row.frameAmount ?? row.revenue ?? 0,
+    receivedAmount: row.receivedAmount ?? row.revenue ?? 0,
+    balanceAmount: row.balanceAmount || 0,
     transactionCount: row.transactionCount || 0,
+    paidTransactionCount: row.paidTransactionCount || 0,
+    pendingTransactionCount: row.pendingTransactionCount || 0,
     customerCount: row.customers?.length || 0,
   };
 }
 
-function summaryPipeline(filter) {
+export function buildDashboardSummaryPipeline(filter) {
   return [
     { $match: filter },
     { $group: {
       _id: null,
       revenue: { $sum: '$amount' },
+      frameAmount: { $sum: { $ifNull: ['$frameAmount', {
+        $add: [
+          { $ifNull: ['$amountReceived', '$amount'] },
+          { $ifNull: ['$balanceAmount', 0] },
+        ],
+      }] } },
+      receivedAmount: { $sum: { $ifNull: ['$amountReceived', '$amount'] } },
+      balanceAmount: { $sum: { $ifNull: ['$balanceAmount', 0] } },
       transactionCount: { $sum: 1 },
+      paidTransactionCount: { $sum: { $cond: [{ $eq: [{ $ifNull: ['$paymentStatus', ''] }, 'Paid'] }, 1, 0] } },
+      pendingTransactionCount: { $sum: { $cond: [{ $eq: [{ $ifNull: ['$paymentStatus', ''] }, 'Pending'] }, 1, 0] } },
       customers: { $addToSet: { $toLower: { $trim: { input: '$customerName' } } } },
     } },
   ];
@@ -91,18 +142,24 @@ export async function getDashboardSummary(req, res) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
   const todayFilter = buildPaymentFilter({ ...req.query, month: undefined, year: undefined, from: today, to: today });
   const [lifetime, filtered, todayRows] = await Promise.all([
-    Payment.aggregate(summaryPipeline({})),
-    Payment.aggregate(summaryPipeline(filteredFilter)),
-    Payment.aggregate(summaryPipeline(todayFilter)),
+    Payment.aggregate(buildDashboardSummaryPipeline({})),
+    Payment.aggregate(buildDashboardSummaryPipeline(filteredFilter)),
+    Payment.aggregate(buildDashboardSummaryPipeline(todayFilter)),
   ]);
+  const filteredSummary = summaryFrom(filtered);
   res.json({
     summary: {
       totalRevenue: summaryFrom(lifetime).revenue,
-      filteredRevenue: summaryFrom(filtered).revenue,
-      monthRevenue: summaryFrom(filtered).revenue,
-      todayRevenue: summaryFrom(todayRows).revenue,
-      transactionCount: summaryFrom(filtered).transactionCount,
-      customerCount: summaryFrom(filtered).customerCount,
+      filteredRevenue: filteredSummary.receivedAmount,
+      monthRevenue: filteredSummary.receivedAmount,
+      todayRevenue: summaryFrom(todayRows).receivedAmount,
+      totalFrameAmount: filteredSummary.frameAmount,
+      totalReceivedAmount: filteredSummary.receivedAmount,
+      totalBalanceAmount: filteredSummary.balanceAmount,
+      transactionCount: filteredSummary.transactionCount,
+      paidTransactionCount: filteredSummary.paidTransactionCount,
+      pendingTransactionCount: filteredSummary.pendingTransactionCount,
+      customerCount: filteredSummary.customerCount,
     },
   });
 }

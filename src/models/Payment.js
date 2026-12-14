@@ -4,7 +4,13 @@ export const PAYMENT_MODES = ['Cash', 'GPay', 'PhonePe', 'Paytm', 'Bank Transfer
 
 const paymentSchema = new mongoose.Schema({
   customerName: { type: String, required: true, trim: true, minlength: 2, maxlength: 120, index: true },
-  amount: { type: Number, required: true, min: 0.01, max: 999999999 },
+  amount: { type: Number, required: true, min: 0, max: 999999999 },
+  frameId: { type: mongoose.Schema.Types.ObjectId, ref: 'Frame', index: true },
+  frameSize: { type: String, trim: true, maxlength: 60 },
+  frameAmount: { type: Number, min: 0.01, max: 999999999 },
+  amountReceived: { type: Number, min: 0, max: 999999999 },
+  balanceAmount: { type: Number, min: 0, max: 999999999 },
+  paymentStatus: { type: String, enum: ['Paid', 'Pending'] },
   paymentMode: { type: String, required: true, enum: PAYMENT_MODES, index: true },
   paymentDate: { type: Date, required: true, index: true },
   notes: { type: String, trim: true, maxlength: 1000, default: '' },
