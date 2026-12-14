@@ -1,0 +1,37 @@
+import { Router } from 'express';
+import { body, header, param, query } from 'express-validator';
+import { createPayment, deletePayment, getPayment, listPayments, updatePayment } from '../controllers/paymentController.js';
+import { PAYMENT_MODES } from '../models/Payment.js';
+import { protectAdmin } from '../middleware/auth.js';
+import validate from '../middleware/validate.js';
+import asyncHandler from '../utils/asyncHandler.js';
+import { istDateStart } from '../utils/istDates.js';
+
+const router = Router();
+router.use(protectAdmin);
+
+const paymentValidation = [
+  body('customerName').isString().trim().isLength({ min: 2, max: 120 }).withMessage('Customer name must be between 2 and 120 characters.'),
+  body('amount').isFloat({ gt: 0, max: 999999999 }).toFloat().withMessage('Amount must be greater than zero.'),
+  body('paymentMode').isIn(PAYMENT_MODES).withMessage('Choose a valid payment mode.'),
+  body('paymentDate').isString().custom((value) => { istDateStart(value); return true; }),
+  body('notes').optional({ values: 'falsy' }).isString().trim().isLength({ max: 1000 }),
+];
+
+router.get('/',
+  query('page').optional().isInt({ min: 1 }).toInt(),
+  query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
+  query('month').optional().isInt({ min: 1, max: 12 }).toInt(),
+  query('year').optional().isInt({ min: 2000, max: 2200 }).toInt(),
+  query('from').optional().matches(/^\d{4}-\d{2}-\d{2}$/),
+  query('to').optional().matches(/^\d{4}-\d{2}-\d{2}$/),
+  query('paymentMode').optional().isIn(PAYMENT_MODES),
+  query('sort').optional().isIn(['date_asc', 'date_desc', 'amount_asc', 'amount_desc']),
+  query('customerName').optional().isString().trim().isLength({ max: 120 }),
+  query('search').optional().isString().trim().isLength({ max: 120 }),
+  validate, asyncHandler(listPayments));
+router.post('/', header('Idempotency-Key').matches(/^[A-Za-z0-9._:-]{8,128}$/), paymentValidation, validate, asyncHandler(createPayment));
+router.get('/:id', param('id').isMongoId(), validate, asyncHandler(getPayment));
+router.put('/:id', param('id').isMongoId(), paymentValidation, validate, asyncHandler(updatePayment));
+router.delete('/:id', param('id').isMongoId(), validate, asyncHandler(deletePayment));
+export default router;

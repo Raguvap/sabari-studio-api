@@ -1,0 +1,47 @@
+# Sabari Studio Payment API
+
+Private Express/Mongoose API for manually recorded studio payments. The API does not process or collect online payments.
+
+## Local setup
+
+1. Use Node.js 22.
+2. Copy `.env.example` to `.env`; provide an Atlas `MONGODB_URI`, a random `JWT_SECRET` of at least 32 characters, and `FRONTEND_URL=http://localhost:5173`.
+3. Configure `ADMIN_EMAIL` and an `ADMIN_PASSWORD` of at least 12 characters.
+4. Run `npm install`, then `npm run seed:admin` once to create the administrator. The seed command will not overwrite an existing account.
+5. Run `npm run dev`. The API listens on port 5000 by default.
+
+Never commit `.env`. Public administrator registration is intentionally not provided. Payment routes require the HttpOnly `sabari_admin` session cookie.
+
+## API
+
+- `GET /`, `GET /api/health`, `GET /api/health/db`
+- `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
+- `POST /api/payments`, `GET /api/payments`, `GET /api/payments/:id`, `PUT /api/payments/:id`, `DELETE /api/payments/:id`
+- `GET /api/dashboard/summary`, `GET /api/dashboard/payment-modes`, `GET /api/dashboard/monthly-revenue?year=2026`
+- `GET /api/customers`
+
+Payment create requests require an `Idempotency-Key` header. The API stores payment amounts as numbers, validates all input, enforces payment modes, and calculates date ranges using `Asia/Kolkata`. `from` and `to` use inclusive `YYYY-MM-DD` dates. Payment month/year analytics use `paymentDate`, not the database record's creation time. Listing filters (`month`, `year`, `from`, `to`, `customerName`, `paymentMode`, `search`, `sort`, `page`, `limit`) can be combined.
+
+## Vercel deployment
+
+Deploy this repository as a separate Vercel project:
+
+- Root Directory: repository root
+- Framework Preset: Other
+- Install Command: `npm install`
+- Build Command: leave unset/default; `vercel.json` selects the Node serverless function builder
+- Output Directory: leave unset (the Express API runs as a Node serverless function)
+- Node.js Version: 22.x
+
+Set these Vercel **Production** environment variables:
+
+- `MONGODB_URI`: MongoDB Atlas connection string; keep it private.
+- `JWT_SECRET`: random value of at least 32 characters.
+- `NODE_ENV`: `production`.
+- `FRONTEND_URL`: exact deployed frontend origin, such as `https://your-studio.vercel.app` (no trailing slash). Multiple trusted origins can be comma-separated.
+
+Set seed-only `ADMIN_EMAIL`, `ADMIN_PASSWORD` (at least 12 characters), and optional `ADMIN_NAME` in a trusted local environment with the production Atlas URI, then run `npm run seed:admin` once. Do not run seeding as part of deployment builds. Remove seed credentials from any machine or deployment environment once they are no longer needed.
+
+The Vercel function is `api/index.js`; it exports the Express app and does not call `listen()`. Run `npm run build` locally to check the entry points. MongoDB connections are reused within warm serverless instances. `/api/health` checks API availability only; `/api/health/db` checks Atlas connectivity. A successful build alone does not verify production credentials, Atlas network access, or database connectivity.
+
+In MongoDB Atlas, create a database user with only the permissions needed for this database and allow the deployed Vercel function to reach the cluster. Prefer Vercel static egress/IP allowlisting when available. If your Vercel plan has dynamic egress and Atlas access requires an IP rule, use the narrowest supported rule and a strong, least-privilege database user; do not expose the connection string.
