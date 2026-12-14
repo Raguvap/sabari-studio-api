@@ -246,9 +246,12 @@ export async function getMonthlyRevenue(req, res) {
 
 export async function listCustomers(req, res) {
   const pipeline = [
+    { $sort: { paymentDate: 1, _id: 1 } },
     { $group: {
       _id: { $toLower: { $trim: { input: '$customerName' } } },
-      name: { $first: '$customerName' },
+      name: { $last: '$customerName' },
+      villageName: { $last: '$villageName' },
+      contactNumber: { $last: '$contactNumber' },
       totalPaid: { $sum: '$amount' },
       transactionCount: { $sum: 1 },
       lastPaymentDate: { $max: '$paymentDate' },
