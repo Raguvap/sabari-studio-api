@@ -52,6 +52,32 @@ export function buildPaymentFilter(query, { includeDates = true } = {}) {
   return filter;
 }
 
+export function buildPaymentReportFilter(query) {
+  const filter = {};
+  const from = query.fromDate ? istDateStart(query.fromDate) : null;
+  const to = query.toDate ? istNextDateStart(query.toDate) : null;
+  if (from && to && from >= to) {
+    throw new HttpError(400, 'From date must be on or before to date.');
+  }
+  if (from || to) {
+    filter.paymentDate = {};
+    if (from) filter.paymentDate.$gte = from;
+    if (to) filter.paymentDate.$lt = to;
+  }
+  if (query.customerName?.trim()) {
+    filter.customerName = new RegExp(escapeRegex(query.customerName.trim()), 'i');
+  }
+  if (query.paymentStatus) filter.paymentStatus = query.paymentStatus;
+  if (query.deliveryStatus === 'Delivered') filter.deliveryStatus = 'Delivered';
+  if (query.deliveryStatus === 'On Progress') {
+    filter.$or = [
+      { deliveryStatus: 'On Progress' },
+      { deliveryStatus: { $exists: false } },
+    ];
+  }
+  return filter;
+}
+
 export function getSort(query) {
   const allowed = {
     date_asc: { paymentDate: 1, _id: 1 },

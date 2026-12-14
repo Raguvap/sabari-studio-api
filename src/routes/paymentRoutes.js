@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { body, header, param, query } from 'express-validator';
-import { collectPayment, confirmDelivery, createPayment, deletePayment, getPayment, listPayments, updatePayment } from '../controllers/paymentController.js';
+import { collectPayment, confirmDelivery, createPayment, deletePayment, getPayment, getPaymentReport, listPayments, updatePayment } from '../controllers/paymentController.js';
 import { PAYMENT_MODES } from '../models/Payment.js';
 import { protectAdmin } from '../middleware/auth.js';
 import validate from '../middleware/validate.js';
@@ -49,6 +49,13 @@ router.get('/',
   query('customerName').optional().isString().trim().isLength({ max: 120 }),
   query('search').optional().isString().trim().isLength({ max: 120 }),
   validate, asyncHandler(listPayments));
+router.get('/reports',
+  query('fromDate').optional({ values: 'falsy' }).matches(/^\d{4}-\d{2}-\d{2}$/),
+  query('toDate').optional({ values: 'falsy' }).matches(/^\d{4}-\d{2}-\d{2}$/),
+  query('customerName').optional({ values: 'falsy' }).isString().trim().isLength({ max: 120 }),
+  query('paymentStatus').optional({ values: 'falsy' }).isIn(['Paid', 'Pending']),
+  query('deliveryStatus').optional({ values: 'falsy' }).isIn(['On Progress', 'Delivered']),
+  validate, asyncHandler(getPaymentReport));
 router.post('/', header('Idempotency-Key').matches(/^[A-Za-z0-9._:-]{8,128}$/), paymentValidation, validate, asyncHandler(createPayment));
 router.patch('/:id/collect',
   param('id').isMongoId(),

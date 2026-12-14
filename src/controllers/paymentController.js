@@ -3,7 +3,7 @@ import Frame from '../models/Frame.js';
 import HttpError from '../utils/HttpError.js';
 import { istDateStart } from '../utils/istDates.js';
 import { calculateBalanceCollection, calculateFrameOrder, calculateFramePayment } from '../utils/framePayment.js';
-import { buildPaymentFilter, getSort } from '../utils/paymentFilters.js';
+import { buildPaymentFilter, buildPaymentReportFilter, getSort } from '../utils/paymentFilters.js';
 
 async function framePaymentFields(frameId, amountReceived, currentPayment = null) {
   const frame = await Frame.findById(frameId);
@@ -109,6 +109,58 @@ export async function listPayments(req, res) {
     Payment.countDocuments(filter),
   ]);
   res.json({ payments, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
+}
+
+export async function getPaymentReport(req, res) {
+  const filter = buildPaymentReportFilter(req.query);
+  const payments = await Payment.find(filter).sort({ paymentDate: -1, _id: -1 }).lean();
+  res.json({
+    payments,
+    summary: summarizePaymentReport(payments),
+  });
+}
+
+function amountInPaise(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? Math.round((amount + Number.EPSILON) * 100) : 0;
+}
+
+export function summarizePaymentReport(payments) {
+  const totals = {
+    totalTransactions: 0,
+    frameAmount: 0,
+    receivedAmount: 0,
+    balanceAmount: 0,
+    paidTransactions: 0,
+    pendingTransactions: 0,
+    deliveredTransactions: 0,
+    onProgressTransactions: 0,
+  };
+  for (const payment of payments) {
+    const received = payment.amountReceived ?? payment.amount ?? 0;
+    const balance = payment.balanceAmount ?? 0;
+    totals.totalTransactions += 1;
+    totals.frameAmount += payment.frameAmount == null
+      ? amountInPaise(received) + amountInPaise(balance)
+      : amountInPaise(payment.frameAmount);
+    totals.receivedAmount += amountInPaise(received);
+    totals.balanceAmount += amountInPaise(balance);
+    if (payment.paymentStatus === 'Paid') totals.paidTransactions += 1;
+    if (payment.paymentStatus === 'Pending') totals.pendingTransactions += 1;
+    const deliveryStatus = payment.deliveryStatus || 'On Progress';
+    if (deliveryStatus === 'Delivered') totals.deliveredTransactions += 1;
+    if (deliveryStatus === 'On Progress') totals.onProgressTransactions += 1;
+  }
+  return {
+    totalTransactions: totals.totalTransactions,
+    totalFrameAmount: totals.frameAmount / 100,
+    totalReceivedAmount: totals.receivedAmount / 100,
+    totalBalanceAmount: totals.balanceAmount / 100,
+    paidTransactions: totals.paidTransactions,
+    pendingTransactions: totals.pendingTransactions,
+    deliveredTransactions: totals.deliveredTransactions,
+    onProgressTransactions: totals.onProgressTransactions,
+  };
 }
 
 export async function getPayment(req, res) {
