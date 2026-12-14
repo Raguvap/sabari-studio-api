@@ -12,6 +12,10 @@ router.use(protectAdmin);
 
 const paymentValidation = [
   body('customerName').isString().trim().isLength({ min: 2, max: 120 }).withMessage('Customer name must be between 2 and 120 characters.'),
+  body('villageName').optional({ values: 'falsy' }).isString().trim().isLength({ max: 120 })
+    .withMessage('Village name cannot exceed 120 characters.'),
+  body('contactNumber').optional({ values: 'falsy' }).isString().trim().matches(/^[6-9]\d{9}$/)
+    .withMessage('Enter a valid 10-digit Indian mobile number.'),
   body('frameId').optional({ values: 'falsy' }).isMongoId().withMessage('Choose a valid frame size.'),
   body('amount').if((value, { req }) => !req.body.frameId)
     .isFloat({ gt: 0, max: 999999999, decimal_digits: '0,2' }).withMessage('Amount must be greater than zero and have at most two decimal places.').toFloat(),
@@ -30,6 +34,7 @@ router.get('/',
   query('from').optional().matches(/^\d{4}-\d{2}-\d{2}$/),
   query('to').optional().matches(/^\d{4}-\d{2}-\d{2}$/),
   query('paymentMode').optional().isIn(PAYMENT_MODES),
+  query('paymentStatus').optional().isIn(['Paid', 'Pending']),
   query('sort').optional().isIn(['date_asc', 'date_desc', 'amount_asc', 'amount_desc']),
   query('customerName').optional().isString().trim().isLength({ max: 120 }),
   query('search').optional().isString().trim().isLength({ max: 120 }),

@@ -36,6 +36,8 @@ export async function createPayment(req, res) {
       : { amount: req.body.amount };
     const payment = await Payment.create({
       customerName: req.body.customerName.trim(),
+      villageName: req.body.villageName?.trim() || '',
+      contactNumber: req.body.contactNumber?.trim() || undefined,
       ...frameFields,
       paymentMode: req.body.paymentMode,
       paymentDate: istDateStart(req.body.paymentDate),
@@ -78,6 +80,12 @@ export async function updatePayment(req, res) {
     : { amount: req.body.amount };
   Object.assign(payment, {
     customerName: req.body.customerName.trim(),
+    villageName: req.body.villageName === undefined
+      ? (payment.villageName || '')
+      : (req.body.villageName?.trim() || ''),
+    contactNumber: req.body.contactNumber === undefined
+      ? payment.contactNumber
+      : (req.body.contactNumber?.trim() || undefined),
     ...frameFields,
     paymentMode: req.body.paymentMode,
     paymentDate: istDateStart(req.body.paymentDate),

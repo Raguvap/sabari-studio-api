@@ -4,6 +4,8 @@ export const PAYMENT_MODES = ['Cash', 'GPay', 'PhonePe', 'Paytm', 'Bank Transfer
 
 const paymentSchema = new mongoose.Schema({
   customerName: { type: String, required: true, trim: true, minlength: 2, maxlength: 120, index: true },
+  villageName: { type: String, trim: true, maxlength: 120, default: '' },
+  contactNumber: { type: String, trim: true, match: /^[6-9]\d{9}$/ },
   amount: { type: Number, required: true, min: 0, max: 999999999 },
   frameId: { type: mongoose.Schema.Types.ObjectId, ref: 'Frame', index: true },
   frameSize: { type: String, trim: true, maxlength: 60 },

@@ -8,8 +8,16 @@ function escapeRegex(value) {
 export function buildPaymentFilter(query, { includeDates = true } = {}) {
   const filter = {};
   if (query.paymentMode) filter.paymentMode = query.paymentMode;
+  if (query.paymentStatus) filter.paymentStatus = query.paymentStatus;
   if (query.customerName) filter.customerName = new RegExp(`^${escapeRegex(query.customerName.trim())}$`, 'i');
-  if (query.search) filter.customerName = new RegExp(escapeRegex(query.search.trim()), 'i');
+  if (query.search) {
+    const search = new RegExp(escapeRegex(query.search.trim()), 'i');
+    filter.$or = [
+      { customerName: search },
+      { villageName: search },
+      { contactNumber: search },
+    ];
+  }
   if (!includeDates) return filter;
 
   let start;
