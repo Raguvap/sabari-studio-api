@@ -5,6 +5,7 @@ import {
   buildDashboardSummaryPipeline,
   getDeliveredFrameCount,
   summaryFrom,
+  undoDelivery,
 } from '../src/controllers/paymentController.js';
 
 test('delivery status defaults independently from payment status', () => {
@@ -38,6 +39,52 @@ test('delivered frame count is derived from saved frame quantities', () => {
   assert.equal(getDeliveredFrameCount({ frameId: 'legacy-frame', frameSize: '6x4' }), 1);
   assert.equal(getDeliveredFrameCount({}), 0);
   assert.throws(() => getDeliveredFrameCount({ frames: [{ quantity: 0 }] }), /saved frame quantities are invalid/);
+});
+
+test('undo delivery changes only delivery status and clears its date', async () => {
+  const findOneAndUpdate = Payment.findOneAndUpdate;
+  const deliveredPayment = {
+    _id: 'payment-id',
+    deliveryStatus: 'On Progress',
+    deliveryDate: undefined,
+    paymentStatus: 'Pending',
+    amountReceived: 50,
+    balanceAmount: 50,
+  };
+  let updateArguments;
+  Payment.findOneAndUpdate = async (...args) => {
+    updateArguments = args;
+    return deliveredPayment;
+  };
+  try {
+    let response;
+    await undoDelivery({ params: { id: 'payment-id' } }, {
+      json(value) { response = value; },
+    });
+    assert.deepEqual(updateArguments, [
+      { _id: 'payment-id', deliveryStatus: 'Delivered' },
+      { $set: { deliveryStatus: 'On Progress' }, $unset: { deliveryDate: '' } },
+      { new: true, runValidators: true },
+    ]);
+    assert.equal(response.payment.paymentStatus, 'Pending');
+    assert.equal(response.payment.amountReceived, 50);
+    assert.equal(response.payment.balanceAmount, 50);
+  } finally {
+    Payment.findOneAndUpdate = findOneAndUpdate;
+  }
+});
+
+test('undo delivery rejects orders that are no longer delivered', async () => {
+  const findOneAndUpdate = Payment.findOneAndUpdate;
+  Payment.findOneAndUpdate = async () => null;
+  try {
+    await assert.rejects(
+      undoDelivery({ params: { id: 'payment-id' } }, { json() {} }),
+      (error) => error.status === 409 && /Only delivered orders/.test(error.message),
+    );
+  } finally {
+    Payment.findOneAndUpdate = findOneAndUpdate;
+  }
 });
 
 test('dashboard delivery counts use transaction status and default missing status to On Progress', () => {

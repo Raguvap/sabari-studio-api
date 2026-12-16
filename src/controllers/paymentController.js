@@ -298,6 +298,20 @@ export async function confirmDelivery(req, res) {
   res.json({ payment: updatedPayment });
 }
 
+export async function undoDelivery(req, res) {
+  const updatedPayment = await Payment.findOneAndUpdate({
+    _id: req.params.id,
+    deliveryStatus: 'Delivered',
+  }, {
+    $set: { deliveryStatus: 'On Progress' },
+    $unset: { deliveryDate: '' },
+  }, { new: true, runValidators: true });
+  if (!updatedPayment) {
+    throw new HttpError(409, 'Only delivered orders can be changed back to In Progress. Refresh the payment and try again.');
+  }
+  res.json({ payment: updatedPayment });
+}
+
 export async function deletePayment(req, res) {
   const payment = await Payment.findByIdAndDelete(req.params.id);
   if (!payment) throw new HttpError(404, 'Payment record not found.');

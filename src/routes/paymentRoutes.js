@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { body, header, param, query } from 'express-validator';
-import { collectPayment, confirmDelivery, createPayment, deletePayment, getPayment, getPaymentReport, listPayments, updatePayment } from '../controllers/paymentController.js';
+import { collectPayment, confirmDelivery, createPayment, deletePayment, getPayment, getPaymentReport, listPayments, undoDelivery, updatePayment } from '../controllers/paymentController.js';
 import { PAYMENT_MODES } from '../models/Payment.js';
 import { protectAdmin } from '../middleware/auth.js';
 import validate from '../middleware/validate.js';
@@ -73,6 +73,9 @@ router.patch('/:id/deliver',
   body('deliveryDate').isString().custom((value) => { istDateStart(value); return true; })
     .withMessage('Enter a valid delivery date.'),
   validate, asyncHandler(confirmDelivery));
+router.patch('/:id/undo-delivery',
+  param('id').isMongoId(),
+  validate, asyncHandler(undoDelivery));
 router.get('/:id', param('id').isMongoId(), validate, asyncHandler(getPayment));
 router.put('/:id', param('id').isMongoId(), paymentValidation, validate, asyncHandler(updatePayment));
 router.delete('/:id', param('id').isMongoId(), validate, asyncHandler(deletePayment));
