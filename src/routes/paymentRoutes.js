@@ -27,8 +27,14 @@ const paymentValidation = [
     .isMongoId().withMessage('Choose a valid frame size.'),
   body('frames.*.quantity').if((value, { req }) => Array.isArray(req.body.frames))
     .isInt({ min: 1 }).withMessage('Frame count must be a positive whole number.').toInt(),
+  body('frames.*.frameAmount').if((value, { req }) => Array.isArray(req.body.frames) && value !== undefined)
+    .isFloat({ gt: 0, max: 999999999, decimal_digits: '0,2' })
+    .withMessage('Frame amount must be greater than zero and have at most two decimal places.').toFloat(),
   body('amount').if((value, { req }) => !req.body.frameId && !Array.isArray(req.body.frames))
     .isFloat({ gt: 0, max: 999999999, decimal_digits: '0,2' }).withMessage('Amount must be greater than zero and have at most two decimal places.').toFloat(),
+  body('frameAmount').if((value, { req }) => Boolean(req.body.frameId) && value !== undefined)
+    .isFloat({ gt: 0, max: 999999999, decimal_digits: '0,2' })
+    .withMessage('Frame amount must be greater than zero and have at most two decimal places.').toFloat(),
   body('amountReceived').if((value, { req }) => Boolean(req.body.frameId) || Array.isArray(req.body.frames))
     .isFloat({ min: 0, max: 999999999, decimal_digits: '0,2' }).withMessage('Amount received must be zero or more and have at most two decimal places.').toFloat(),
   body('paymentMode').isIn(PAYMENT_MODES).withMessage('Choose a valid payment mode.'),

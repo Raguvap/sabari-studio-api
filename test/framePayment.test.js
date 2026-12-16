@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDashboardSummaryPipeline, summaryFrom } from '../src/controllers/paymentController.js';
+import { buildDashboardSummaryPipeline, frameOrderPaymentFields, summaryFrom } from '../src/controllers/paymentController.js';
 import Frame from '../src/models/Frame.js';
 import { calculateBalanceCollection, calculateFrameOrder, calculateFramePayment } from '../src/utils/framePayment.js';
 import { normalizeFrameSize } from '../src/utils/frameSize.js';
@@ -58,6 +58,40 @@ test('calculates independent frame subtotals and the order total', () => {
     balanceAmount: 0,
     paymentStatus: 'Paid',
   });
+});
+
+test('uses payment-level frame prices and preserves saved prices on edit', async () => {
+  const frameId = '507f1f77bcf86cd799439011';
+  const frame = {
+    _id: { toString: () => frameId },
+    frameSize: '20x16',
+    frameAmount: 1600,
+    status: 'Active',
+  };
+  const findFrames = Frame.find;
+  Frame.find = async () => [frame];
+  try {
+    const newOrder = await frameOrderPaymentFields([
+      { frameId, frameAmount: 1500, quantity: 2 },
+    ], 2500);
+    assert.deepEqual(newOrder.frames.map(({ frameAmount, quantity, subtotal }) => ({
+      frameAmount, quantity, subtotal,
+    })), [{ frameAmount: 1500, quantity: 2, subtotal: 3000 }]);
+    assert.equal(newOrder.frameAmount, 3000);
+    assert.equal(newOrder.balanceAmount, 500);
+    assert.equal(frame.frameAmount, 1600);
+
+    const editedOrder = await frameOrderPaymentFields([
+      { frameId, quantity: 2 },
+    ], 2500, {
+      frames: [{ frameId: { toString: () => frameId }, frameAmount: 1400 }],
+    });
+    assert.equal(editedOrder.frames[0].frameAmount, 1400);
+    assert.equal(editedOrder.frames[0].subtotal, 2800);
+    assert.equal(editedOrder.balanceAmount, 300);
+  } finally {
+    Frame.find = findFrames;
+  }
 });
 
 test('rejects empty frame orders, duplicate frames, and invalid quantities', () => {

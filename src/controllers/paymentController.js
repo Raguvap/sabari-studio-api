@@ -5,18 +5,20 @@ import { istDateStart } from '../utils/istDates.js';
 import { calculateBalanceCollection, calculateFrameOrder, calculateFramePayment } from '../utils/framePayment.js';
 import { buildPaymentFilter, buildPaymentReportFilter, getSort } from '../utils/paymentFilters.js';
 
-async function framePaymentFields(frameId, amountReceived, currentPayment = null) {
+async function framePaymentFields(frameId, amountReceived, currentPayment = null, frameAmount) {
   const frame = await Frame.findById(frameId);
   if (!frame) throw new HttpError(404, 'The selected frame size no longer exists.');
   const isCurrentFrame = currentPayment?.frameId?.toString() === frame._id.toString();
   if (frame.status !== 'Active' && !isCurrentFrame) {
     throw new HttpError(400, 'Only active frame sizes can be selected for a payment.');
   }
-  const calculation = calculateFramePayment(frame.frameAmount, amountReceived);
+  const savedFrameAmount = isCurrentFrame ? currentPayment.frameAmount : frame.frameAmount;
+  const paymentFrameAmount = frameAmount ?? savedFrameAmount;
+  const calculation = calculateFramePayment(paymentFrameAmount, amountReceived);
   return {
     frameId: frame._id,
     frameSize: frame.frameSize,
-    frameAmount: frame.frameAmount,
+    frameAmount: paymentFrameAmount,
     amount: calculation.amountReceived,
     amountReceived: calculation.amountReceived,
     balanceAmount: calculation.balanceAmount,
@@ -24,7 +26,7 @@ async function framePaymentFields(frameId, amountReceived, currentPayment = null
   };
 }
 
-async function frameOrderPaymentFields(selections, amountReceived, currentPayment = null) {
+export async function frameOrderPaymentFields(selections, amountReceived, currentPayment = null) {
   if (!Array.isArray(selections) || selections.length === 0) {
     throw new HttpError(400, 'Select at least one frame size.');
   }
@@ -46,10 +48,11 @@ async function frameOrderPaymentFields(selections, amountReceived, currentPaymen
     if (frame.status !== 'Active' && !currentFrameIds.has(frame._id.toString())) {
       throw new HttpError(400, 'Only active frame sizes can be selected for a payment.');
     }
+    const savedFrame = currentPayment?.frames?.find((entry) => entry.frameId?.toString() === frame._id.toString());
     return {
       frameId: frame._id,
       frameSize: frame.frameSize,
-      frameAmount: frame.frameAmount,
+      frameAmount: selection.frameAmount ?? savedFrame?.frameAmount ?? frame.frameAmount,
       quantity: selection.quantity,
     };
   });
@@ -78,7 +81,7 @@ export async function createPayment(req, res) {
     const frameFields = Array.isArray(req.body.frames)
       ? await frameOrderPaymentFields(req.body.frames, req.body.amountReceived)
       : req.body.frameId
-        ? await framePaymentFields(req.body.frameId, req.body.amountReceived)
+        ? await framePaymentFields(req.body.frameId, req.body.amountReceived, null, req.body.frameAmount)
         : { amount: req.body.amount };
     const payment = await Payment.create({
       customerName: req.body.customerName.trim(),
@@ -178,12 +181,21 @@ export async function updatePayment(req, res) {
     ? await frameOrderPaymentFields(req.body.frames, req.body.amountReceived, payment)
     : payment.frames?.length
       ? await frameOrderPaymentFields(
-        payment.frames.map((frame) => ({ frameId: frame.frameId, quantity: frame.quantity })),
+        payment.frames.map((frame) => ({
+          frameId: frame.frameId,
+          frameAmount: frame.frameAmount,
+          quantity: frame.quantity,
+        })),
         req.body.amountReceived ?? req.body.amount ?? payment.amountReceived,
         payment,
       )
       : frameId
-        ? await framePaymentFields(frameId, req.body.frameId ? req.body.amountReceived : req.body.amount, payment)
+        ? await framePaymentFields(
+          frameId,
+          req.body.frameId ? req.body.amountReceived : req.body.amount,
+          payment,
+          req.body.frameAmount,
+        )
         : { amount: req.body.amount };
   Object.assign(payment, {
     customerName: req.body.customerName.trim(),
