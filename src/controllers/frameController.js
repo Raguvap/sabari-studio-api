@@ -1,5 +1,6 @@
 import Frame from '../models/Frame.js';
 import HttpError from '../utils/HttpError.js';
+import { compareFrameSizes } from '../utils/frameSize.js';
 
 function duplicateSizeError(error) {
   if (error.code === 11000 && error.keyPattern?.normalizedSize) {
@@ -20,12 +21,14 @@ function buildFrameFilter(query) {
 
 export async function listFrames(req, res) {
   const filter = buildFrameFilter(req.query);
-  const frames = await Frame.find(filter).sort({ frameSize: 1 }).lean();
+  const frames = await Frame.find(filter).lean();
+  frames.sort((first, second) => compareFrameSizes(first.frameSize, second.frameSize));
   res.json({ frames, total: frames.length });
 }
 
 export async function listActiveFrames(req, res) {
-  const frames = await Frame.find({ status: 'Active' }).sort({ frameSize: 1 }).lean();
+  const frames = await Frame.find({ status: 'Active' }).lean();
+  frames.sort((first, second) => compareFrameSizes(first.frameSize, second.frameSize));
   res.json({ frames, total: frames.length });
 }
 

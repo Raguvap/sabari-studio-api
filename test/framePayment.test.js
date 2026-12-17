@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDashboardSummaryPipeline, frameOrderPaymentFields, summaryFrom } from '../src/controllers/paymentController.js';
+import { listActiveFrames, listFrames } from '../src/controllers/frameController.js';
 import Frame from '../src/models/Frame.js';
 import { calculateBalanceCollection, calculateFrameOrder, calculateFramePayment } from '../src/utils/framePayment.js';
-import { normalizeFrameSize } from '../src/utils/frameSize.js';
+import { compareFrameSizes, normalizeFrameSize } from '../src/utils/frameSize.js';
 
 test('calculates exact and partial frame payments in paise', () => {
   assert.deepEqual(calculateFramePayment(100, 100), {
@@ -134,6 +135,36 @@ test('normalizes duplicate frame-size spellings', () => {
   assert.equal(normalizeFrameSize(' 4 × 6 '), '4x6');
   assert.equal(normalizeFrameSize('4 x 6'), '4x6');
   assert.equal(normalizeFrameSize('5 X 7'), '5x7');
+});
+
+test('sorts frame sizes in the requested ascending order', () => {
+  const frameSizes = ['24x16', 'A4', '12x10', '6x4', '20x30', '12x8', '15x12', '8x6', '10x8', '20x16', '12x18', '15x10'];
+  assert.deepEqual(frameSizes.sort(compareFrameSizes), [
+    'A4', '6x4', '8x6', '10x8', '12x8', '12x10',
+    '12x18', '15x10', '15x12', '20x16', '20x30', '24x16',
+  ]);
+});
+
+test('sorts both frame list endpoints for payment form clients', async () => {
+  const unsortedFrames = ['10x8', '12x10', '12x18', '12x8', '15x10', '15x12', '20x16', '20x30', '24x16', '6x4', '8x6', 'A4']
+    .map((frameSize) => ({ frameSize }));
+  const expectedOrder = ['A4', '6x4', '8x6', '10x8', '12x8', '12x10', '12x18', '15x10', '15x12', '20x16', '20x30', '24x16'];
+  const originalFind = Frame.find;
+  Frame.find = () => ({ lean: async () => unsortedFrames.map((frame) => ({ ...frame })) });
+  const responses = [];
+  const res = { json: (payload) => responses.push(payload) };
+
+  try {
+    await listFrames({ query: {} }, res);
+    await listActiveFrames({}, res);
+  } finally {
+    Frame.find = originalFind;
+  }
+
+  for (const response of responses) {
+    assert.deepEqual(response.frames.map(({ frameSize }) => frameSize), expectedOrder);
+    assert.equal(response.total, expectedOrder.length);
+  }
 });
 
 test('frame documents store a normalized unique key and default to active', async () => {
